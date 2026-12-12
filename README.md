@@ -16,21 +16,25 @@ two parts:
 - **Auto-discovery** of AirTouch 5 consoles on the network (with manual IP fallback)
 - **AC control**: power, mode (cool/heat/fan/dry/auto), fan speed, setpoint in **0.5° steps** (finer
   than the official app!), plus **Sleep** and **Away** presets — with each AC's actual supported
-  modes/fan speeds/setpoint ranges read from the console
+  modes/fan speeds/setpoint ranges read from the console. The dial shows the target from the zones
+  and offers direct adjustment when an open zone needs the AC setpoint. Sleep, Away and console
+  settings are in the top-right menu
 - **Quick timers**: "turn off in 2h" / "turn on in 30m" style timers, shown with their scheduled
   time and cancellable with a tap
-- **Zone control**: on/off, damper percentage slider, temperature setpoint for zones with sensors,
-  press-and-hold to step setpoints quickly
+- **Zone control**: fixed-height room rows with one-tap power and press-and-hold controls for
+  temperature or damper percentage. The zone menu reveals an optional Open column for checking
+  damper positions
 - **Temperature history**: the bridge records zone temperatures once a minute and keeps them
-  indefinitely. The chart covers 3 hours to all-time, steps back through earlier periods, shows
-  hover details (with each bucket's min–max spread on long ranges), and matches each zone's colour
-  to the dot on its card. Queries are downsampled on the server to at most ~1000 points from
-  hourly/daily rollups, so the chart stays fast however much history builds up
+  indefinitely. Open History beside the zone list to see the graph and each room’s low, high and
+  current temperature. Tap a room to isolate it, use Compare to select several, or choose On now
+  for currently enabled rooms. The chart covers 3 hours to all time, steps back through earlier
+  periods and shows a min–max band for a single room on longer ranges. The server downsamples
+  queries to at most ~1000 points using hourly and daily rollups
 - **Live state**: the console pushes changes (from wall panels, the official app, schedules) and the
   UI updates instantly in every open browser; changes made here show up optimistically and reconcile
   with the console
 - **Status indicators**: current temps, spill/bypass/turbo, low sensor battery, AC error text
-- **Quick actions**: all zones on/off
+- **Quick actions**: the zone menu includes all zones on/off with a confirmation step
 - Automatic reconnect to both the console and the bridge; light/dark themes; installable as a
   home-screen app on phones
 

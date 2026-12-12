@@ -5,119 +5,89 @@ import { BatteryLowIcon, BoltIcon, ClockIcon, MinusIcon, PlusIcon, PowerIcon, Wi
 
 interface Props {
   zone: ZoneState
-  /** Allowed setpoint range, from the owning AC's ability. */
+  showDampers: boolean
   setpointRange: [number, number]
   onPower: (state: 'on' | 'off') => void
   onPercent: (value: number) => void
   onSetpoint: (value: number) => void
 }
 
-/**
- * One zone card. Hierarchy: the power button (a status rail read together with
- * the name) and the setpoint stepper lead; current temperature and damper
- * state sit in a quiet meta line. The name area is a second, larger tap
- * target for the same toggle.
- */
-export function ZoneRow({ zone, setpointRange, onPower, onPercent, onSetpoint }: Props) {
+export function ZoneRow({ zone, showDampers, setpointRange, onPower, onPercent, onSetpoint }: Props) {
   const on = zone.power !== 'off'
-  const tempControlled = zone.controlMethod === 'temp' && zone.hasSensor
-  const toggle = () => onPower(on ? 'off' : 'on')
-  const damperText = on ? `${zone.openPercent}% open` : 'closed'
+  const name = zone.name || `Zone ${zone.id + 1}`
+  const temp = zone.controlMethod === 'temp' && zone.hasSensor && zone.setpoint != null
+  const [min, max] = temp ? setpointRange : [5, 100]
+  const step = temp ? 0.5 : 5
+  const value = temp ? zone.setpoint! : zone.openPercent
+  const change = temp ? onSetpoint : onPercent
+  const target = temp ? formatSetpoint(value) + '°' : value + '%'
 
   return (
-    <div className={`zone-row${on ? '' : ' is-off'}`}>
+    <div className="zone-row">
       <button
-        className={`zr-power${on ? ' on' : ''}`}
-        onClick={toggle}
-        aria-label={`Turn ${zone.name} ${on ? 'off' : 'on'}`}
+        className="zone-toggle"
+        onClick={() => onPower(on ? 'off' : 'on')}
+        aria-label={name}
         role="switch"
         aria-checked={on}
+        title={name}
       >
-        <PowerIcon size={16} />
+        <span className="zr-power">
+          <PowerIcon size={16} />
+        </span>
+        <span className="zr-name">{name}</span>
       </button>
-
-      <div className="zr-info" onClick={toggle}>
-        <span className="zr-name-row">
-          <span className="zr-name">{zone.name || `Zone ${zone.id + 1}`}</span>
+      {(zone.power === 'turbo' || zone.spill || zone.lowBattery || zone.tempStale) && (
+        <span className="zone-alerts">
           {zone.power === 'turbo' && (
-            <span className="badge accent">
-              <BoltIcon size={11} /> Turbo
+            <span title="Turbo" aria-label="Turbo">
+              <BoltIcon size={12} />
             </span>
           )}
           {zone.spill && (
-            <span className="badge warn" title="Excess air is being vented through this zone">
-              <WindIcon size={11} /> Spill
+            <span title="Spill" aria-label="Spill">
+              <WindIcon size={13} />
             </span>
           )}
           {zone.lowBattery && (
-            <span className="badge danger" title="The zone's temperature sensor battery is low">
-              <BatteryLowIcon size={11} />
+            <span className="low" title="Low sensor battery" aria-label="Low sensor battery">
+              <BatteryLowIcon size={14} />
+            </span>
+          )}
+          {zone.tempStale && (
+            <span title="Reading unchanged for over 3 hours" aria-label="Possibly stale temperature">
+              <ClockIcon size={12} />
             </span>
           )}
         </span>
-        <span className="zr-meta">
-          {zone.currentTemp != null ? (
-            <>
-              {zone.tempStale && (
-                <span
-                  className="stale"
-                  title="Reading hasn't changed in over 3 hours — the sensor may have stopped reporting"
-                >
-                  <ClockIcon size={11} />
-                </span>
-              )}
-              <b className="zr-now">{zone.currentTemp.toFixed(1)}°</b>
-              <span>· {damperText}</span>
-            </>
-          ) : (
-            <span>{zone.hasSensor ? damperText : `${damperText} · no sensor`}</span>
-          )}
-        </span>
-      </div>
-
-      <div className="zr-sp">
-        {tempControlled && zone.setpoint != null ? (
-          <>
-            <StepButton
-              className="step-btn"
-              disabled={!on || zone.setpoint <= setpointRange[0]}
-              onStep={() => onSetpoint(Math.max(setpointRange[0], zone.setpoint! - 0.5))}
-              aria-label={`Lower ${zone.name} setpoint`}
-            >
-              <MinusIcon size={15} />
-            </StepButton>
-            <span className="sp-value">{formatSetpoint(zone.setpoint)}°</span>
-            <StepButton
-              className="step-btn"
-              disabled={!on || zone.setpoint >= setpointRange[1]}
-              onStep={() => onSetpoint(Math.min(setpointRange[1], zone.setpoint! + 0.5))}
-              aria-label={`Raise ${zone.name} setpoint`}
-            >
-              <PlusIcon size={15} />
-            </StepButton>
-          </>
-        ) : (
-          <>
-            <StepButton
-              className="step-btn"
-              disabled={!on || zone.openPercent <= 5}
-              onStep={() => onPercent(Math.max(5, zone.openPercent - 5))}
-              aria-label={`Close ${zone.name} damper`}
-            >
-              <MinusIcon size={15} />
-            </StepButton>
-            <span className="sp-value">{zone.openPercent}%</span>
-            <StepButton
-              className="step-btn"
-              disabled={!on || zone.openPercent >= 100}
-              onStep={() => onPercent(Math.min(100, zone.openPercent + 5))}
-              aria-label={`Open ${zone.name} damper`}
-            >
-              <PlusIcon size={15} />
-            </StepButton>
-          </>
-        )}
-      </div>
+      )}
+      {showDampers && <span className="zr-open">{on ? zone.openPercent + '%' : '–'}</span>}
+      <span className="zr-now" title={zone.hasSensor ? undefined : 'No sensor'}>
+        {zone.currentTemp != null ? zone.currentTemp.toFixed(1) + '°' : '–'}
+      </span>
+      {on ? (
+        <div className="steps">
+          <StepButton
+            className="step-btn"
+            disabled={value <= min}
+            onStep={() => change(Math.max(min, value - step))}
+            aria-label={temp ? `Lower ${name} setpoint` : `Close ${name} damper`}
+          >
+            <MinusIcon size={17} />
+          </StepButton>
+          <span>{target}</span>
+          <StepButton
+            className="step-btn"
+            disabled={value >= max}
+            onStep={() => change(Math.min(max, value + step))}
+            aria-label={temp ? `Raise ${name} setpoint` : `Open ${name} damper`}
+          >
+            <PlusIcon size={17} />
+          </StepButton>
+        </div>
+      ) : (
+        <span className="saved-target">{temp ? target : 'Closed'}</span>
+      )}
     </div>
   )
 }

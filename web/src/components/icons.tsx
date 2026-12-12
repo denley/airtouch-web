@@ -226,3 +226,38 @@ export function ChevronRightIcon({ size, className }: IconProps) {
     </svg>
   )
 }
+
+export function ChevronDownIcon({ size, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
+export function CheckIcon({ size, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="m4 12 5 5 11-11" />
+    </svg>
+  )
+}
+
+export function MoreIcon({ size, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className} fill="currentColor" stroke="none">
+      {[4, 12, 20].map((x) => (
+        <circle key={x} cx={x} cy={12} r={1.8} />
+      ))}
+    </svg>
+  )
+}
+
+export function VentIcon({ size, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 8h10M7 12h10M7 16h10" />
+    </svg>
+  )
+}

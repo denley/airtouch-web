@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { Dropdown } from './Dropdown'
 import type { AcState, TimerState } from '../types'
 import { ClockIcon, CloseIcon } from './icons'
 
@@ -6,8 +6,6 @@ interface Props {
   ac: AcState
   onQuickTimer: (type: 'on' | 'off', minutes: number) => void
   onCancelTimer: (type: 'on' | 'off') => void
-  /** Extra chips (sleep/away presets) rendered in the same row. */
-  presetChips?: ReactNode
 }
 
 const PRESETS: Array<{ label: string; minutes: number }> = [
@@ -24,61 +22,72 @@ function formatTime(timer: TimerState): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-export function TimerControls({ ac, onQuickTimer, onCancelTimer, presetChips }: Props) {
-  const [open, setOpen] = useState(false)
+export function TimerControls({ ac, onQuickTimer, onCancelTimer }: Props) {
+  const types = ['off', 'on'] as const
   const timers = ac.timers
-  const onSet = timers?.on.enabled ?? false
-  const offSet = timers?.off.enabled ?? false
+  const enabled = types.filter((type) => timers?.[type].enabled)
+  const active = enabled.map((type) => ({
+    type,
+    action: type === 'on' ? 'On' : 'Off',
+    time: formatTime(timers![type]),
+  }))
+  const summary = active.map(({ action, time }) => action + ' ' + time).join(', ')
 
   return (
-    <>
-      <div className="preset-row">
-        <div className="chip-row">
-          {presetChips}
-          <span className="chip-divider" aria-hidden />
-          {offSet && timers && (
-            <button
-              className="chip active"
-              onClick={() => onCancelTimer('off')}
-              title="Tap to cancel"
-            >
-              <ClockIcon size={13} /> Off {formatTime(timers.off)} <CloseIcon size={12} />
-            </button>
+    <Dropdown
+      label={summary ? 'Timer, ' + summary : 'Timer'}
+      active={enabled.length > 0}
+      trigger={
+        <>
+          <ClockIcon size={16} />
+          {active.length === 1 ? (
+            <span className="timer-summary">
+              {active[0].action}
+              <time>{active[0].time}</time>
+            </span>
+          ) : active.length === 2 ? (
+            '2 timers'
+          ) : (
+            'Timer'
           )}
-          {onSet && timers && (
-            <button className="chip active" onClick={() => onCancelTimer('on')} title="Tap to cancel">
-              <ClockIcon size={13} /> On {formatTime(timers.on)} <CloseIcon size={12} />
-            </button>
-          )}
-          <button className={`chip${open ? ' open' : ''}`} onClick={() => setOpen(!open)}>
-            {open ? <CloseIcon size={12} /> : <ClockIcon size={13} />} Timer
-          </button>
-        </div>
-      </div>
-
-      {open && (
+        </>
+      }
+    >
+      {(close) => (
         <div className="timer-panel">
-          {(['off', 'on'] as const).map((type) => (
-            <div className="fan-row" key={type}>
-              <span className="fan-label">Turn {type} in</span>
-              <div className="chip-row">
-                {PRESETS.map((preset) => (
+          {types.map((type) => (
+            <div key={type}>
+              <h3>Turn {type} in</h3>
+              <div className="durations">
+                {PRESETS.map(({ minutes, label }) => (
                   <button
-                    key={preset.minutes}
-                    className="chip"
+                    key={minutes}
+                    aria-label={'Turn ' + type + ' in ' + label}
                     onClick={() => {
-                      onQuickTimer(type, preset.minutes)
-                      setOpen(false)
+                      onQuickTimer(type, minutes)
+                      close()
                     }}
                   >
-                    {preset.label}
+                    {label}
                   </button>
                 ))}
               </div>
             </div>
           ))}
+          {active.map(({ type, action, time }) => (
+            <button
+              className="option cancel-timer"
+              key={type}
+              onClick={() => {
+                onCancelTimer(type)
+                close()
+              }}
+            >
+              <CloseIcon size={16} /> Cancel timer · {action} {time}
+            </button>
+          ))}
         </div>
       )}
-    </>
+    </Dropdown>
   )
 }

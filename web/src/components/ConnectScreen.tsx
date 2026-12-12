@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import type { DiscoveredConsole } from '../types'
+import type { ConnectionState, DiscoveredConsole } from '../types'
 import { SearchIcon, SnowflakeIcon } from './icons'
 
 interface Props {
+  connection: ConnectionState
   discovered: DiscoveredConsole[] | null
   discovering: boolean
   onDiscover: () => void
   onConnect: (ip: string, name?: string) => void
 }
 
-export function ConnectScreen({ discovered, discovering, onDiscover, onConnect }: Props) {
+export function ConnectScreen({ connection, discovered, discovering, onDiscover, onConnect }: Props) {
   const [ip, setIp] = useState('')
 
   return (
@@ -18,6 +19,11 @@ export function ConnectScreen({ discovered, discovering, onDiscover, onConnect }
         <SnowflakeIcon size={36} />
       </div>
       <h2>Connect to AirTouch</h2>
+      {connection.consoleIp && (
+        <p>
+          {connection.consoleName || 'AirTouch'} · {connection.consoleIp}
+        </p>
+      )}
       <p>Find your AirTouch 5 console on the local network, or enter its IP address manually.</p>
 
       <button className="primary-btn" onClick={onDiscover} disabled={discovering}>
@@ -48,8 +54,7 @@ export function ConnectScreen({ discovered, discovering, onDiscover, onConnect }
 
       {discovered && discovered.length === 0 && (
         <p className="hint" style={{ marginTop: 16 }}>
-          No consoles found. Make sure the console is on the same network, then try again — or enter
-          its IP below.
+          No consoles found. Make sure the console is on the same network, then try again — or enter its IP below.
         </p>
       )}
 
@@ -75,8 +80,7 @@ export function ConnectScreen({ discovered, discovering, onDiscover, onConnect }
       </form>
 
       <p className="hint">
-        You can find the console's IP in the AirTouch console under Settings → Network, or in your
-        router's device list.
+        You can find the console's IP in the AirTouch console under Settings → Network, or in your router's device list.
       </p>
     </div>
   )

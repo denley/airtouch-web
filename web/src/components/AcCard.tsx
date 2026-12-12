@@ -14,6 +14,7 @@ import {
   SnowflakeIcon,
   WindIcon,
 } from './icons'
+import { Choice, Dropdown } from './Dropdown'
 import { StepButton } from './StepButton'
 import { TimerControls } from './TimerControls'
 
@@ -65,7 +66,7 @@ interface Props {
    * editing when an open zone has no sensor and depends on the AC target.
    */
   setpointEditable: boolean
-  onPower: (state: 'on' | 'off' | 'away' | 'sleep') => void
+  onPower: (state: 'on' | 'off') => void
   onMode: (mode: AcMode) => void
   onFan: (speed: FanSpeed) => void
   onSetpoint: (value: number) => void
@@ -99,12 +100,23 @@ function arcPath(fromDeg: number, toDeg: number): string {
   return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${DIAL_R} ${DIAL_R} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`
 }
 
-export function AcCard({ ac, showName, setpointEditable, onPower, onMode, onFan, onSetpoint, onQuickTimer, onCancelTimer }: Props) {
+export function AcCard({
+  ac,
+  showName,
+  setpointEditable,
+  onPower,
+  onMode,
+  onFan,
+  onSetpoint,
+  onQuickTimer,
+  onCancelTimer,
+}: Props) {
   const on = isAcOn(ac)
   const isAway = ac.power === 'awayOn' || ac.power === 'awayOff'
 
-  let status = on ? MODE_VERBS[ac.mode] ?? 'On' : 'Off'
-  if (on) status += ` · Fan ${(FAN_LABELS[ac.fanSpeed] ?? ac.fanSpeed).toLowerCase()}`
+  let status = on ? (MODE_VERBS[ac.mode] ?? 'On') : 'Off'
+  const mode = MODE_META[ac.mode] ?? MODE_META.cool
+  const fan = FAN_LABELS[ac.fanSpeed] ?? ac.fanSpeed
   if (ac.power === 'sleep') status += ' · Sleep'
   if (isAway) status += ' · Away'
 
@@ -117,101 +129,69 @@ export function AcCard({ ac, showName, setpointEditable, onPower, onMode, onFan,
   const setpoint = ac.setpoint
   const showSetpoint = ac.mode !== 'fan' && setpoint != null
 
-  const frac = showSetpoint ? Math.min(1, Math.max(0, (setpoint! - minSp) / Math.max(1, maxSp - minSp))) : 0
+  const frac = showSetpoint ? Math.min(1, Math.max(0, (setpoint - minSp) / Math.max(1, maxSp - minSp))) : 0
   const progressEnd = DIAL_START + DIAL_SWEEP * frac
-  const [handleX, handleY] = polar(progressEnd)
   const gradId = `halo-${ac.id}`
 
   return (
     <section className={`ac-hero${on ? '' : ' is-off'}`} style={acAccentStyle(ac)}>
       {showName && <div className="ac-title">{ac.name || `AC ${ac.id + 1}`}</div>}
 
-      <div className="dial-block">
-        <div className="dial-wrap">
-          <svg viewBox="0 0 260 260" role="img" aria-label="Temperature dial">
-            <defs>
-              <linearGradient id={gradId} x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0" style={{ stopColor: 'var(--accent)' }} />
-                <stop offset="1" style={{ stopColor: 'var(--accent-2)' }} />
-              </linearGradient>
-            </defs>
-            <path className="dial-track" d={arcPath(DIAL_START, DIAL_START + DIAL_SWEEP)} />
-            {on && showSetpoint && (
-              <>
-                <path className="dial-progress" d={arcPath(DIAL_START, progressEnd)} stroke={`url(#${gradId})`} />
-                <circle cx={handleX} cy={handleY} r={13} fill="var(--accent-2)" opacity={0.25} />
-                <circle cx={handleX} cy={handleY} r={8} fill="#ffffff" />
-              </>
-            )}
-            {showSetpoint && (
-              <>
-                <text className="dial-range-label" x={16} y={242} textAnchor="middle">
-                  {minSp}°
-                </text>
-                <text className="dial-range-label" x={244} y={242} textAnchor="middle">
-                  {maxSp}°
-                </text>
-              </>
-            )}
-          </svg>
-
-          <div
-            className="dial-center"
-            title={
-              showSetpoint && !setpointEditable
-                ? 'Zones with temperature sensors set the target automatically'
-                : undefined
-            }
-          >
-            {showSetpoint ? (
-              <>
-                <span className="dial-caption">{setpointEditable ? 'Set to' : 'Target · from zones'}</span>
-                <span className="dial-value">{formatSetpoint(setpoint!)}°</span>
-                <span className="dial-inside">
-                  Inside {ac.currentTemp != null ? ac.currentTemp.toFixed(1) : '--'}°
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="dial-caption">Inside</span>
-                <span className="dial-value">
-                  {ac.currentTemp != null ? ac.currentTemp.toFixed(1) : '--'}°
-                </span>
-              </>
-            )}
-            <span className="dial-status">{status}</span>
-          </div>
-        </div>
-
-        <div className="power-row">
-          {showSetpoint && setpointEditable && (
-            <StepButton
-              className="step-btn"
-              disabled={!on || setpoint! <= minSp}
-              onStep={() => onSetpoint(Math.max(minSp, setpoint! - 0.5))}
-              aria-label="Lower setpoint"
-            >
-              <MinusIcon size={18} />
-            </StepButton>
+      <div className="dial-wrap">
+        <svg className="dial-arc" viewBox="0 0 260 260" role="img" aria-label="Temperature dial">
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" style={{ stopColor: 'var(--accent)' }} />
+              <stop offset="1" style={{ stopColor: 'var(--accent-2)' }} />
+            </linearGradient>
+          </defs>
+          <path className="dial-track" d={arcPath(DIAL_START, DIAL_START + DIAL_SWEEP)} />
+          {on && showSetpoint && (
+            <path className="dial-progress" d={arcPath(DIAL_START, progressEnd)} stroke={`url(#${gradId})`} />
           )}
-          <button
-            className={`power-btn${on ? ' on' : ''}`}
-            onClick={() => onPower(on ? 'off' : 'on')}
-            aria-label={on ? 'Turn AC off' : 'Turn AC on'}
-          >
-            <PowerIcon size={26} />
-          </button>
-          {showSetpoint && setpointEditable && (
-            <StepButton
-              className="step-btn"
-              disabled={!on || setpoint! >= maxSp}
-              onStep={() => onSetpoint(Math.min(maxSp, setpoint! + 0.5))}
-              aria-label="Raise setpoint"
-            >
-              <PlusIcon size={18} />
-            </StepButton>
+        </svg>
+        <div className="dial-center">
+          <span className="dial-status">
+            {on && mode.icon(16)} {status}
+          </span>
+          {showSetpoint ? (
+            <>
+              <div className="dial-setting">
+                {setpointEditable && (
+                  <StepButton
+                    className="step-btn"
+                    disabled={!on || setpoint <= minSp}
+                    onStep={() => onSetpoint(Math.max(minSp, setpoint - 0.5))}
+                    aria-label="Lower setpoint"
+                  >
+                    <MinusIcon size={18} />
+                  </StepButton>
+                )}
+                <span className="dial-value">{formatSetpoint(setpoint)}°</span>
+                {setpointEditable && (
+                  <StepButton
+                    className="step-btn"
+                    disabled={!on || setpoint >= maxSp}
+                    onStep={() => onSetpoint(Math.min(maxSp, setpoint + 0.5))}
+                    aria-label="Raise setpoint"
+                  >
+                    <PlusIcon size={18} />
+                  </StepButton>
+                )}
+              </div>
+              <span className="dial-caption">{setpointEditable ? 'AC target' : 'Target from zones'}</span>
+            </>
+          ) : (
+            mode.icon(48)
           )}
         </div>
+        <button
+          className={`power-btn${on ? ' on' : ''}`}
+          onClick={() => onPower(on ? 'off' : 'on')}
+          aria-label={on ? 'Turn AC off' : 'Turn AC on'}
+        >
+          <PowerIcon size={30} />
+        </button>
       </div>
 
       {(ac.turbo || ac.spill || ac.bypass) && (
@@ -234,66 +214,75 @@ export function AcCard({ ac, showName, setpointEditable, onPower, onMode, onFan,
         </div>
       )}
 
-      <div className="mode-row" role="tablist" aria-label="AC mode">
-        {modes.map((mode) => {
-          const meta = MODE_META[mode]
-          const active = ac.mode === mode
-          return (
-            <button
-              key={mode}
-              className={`mode-btn${active ? ' active' : ''}`}
-              onClick={() => onMode(mode)}
-              role="tab"
-              aria-selected={active}
-            >
-              <i>{meta.icon(20)}</i>
-              {meta.label}
-            </button>
-          )
-        })}
+      <div className="controls">
+        <Dropdown
+          label={'Mode, ' + mode.label}
+          trigger={
+            <>
+              {mode.icon(17)} {mode.label}
+            </>
+          }
+          align="left"
+          active
+        >
+          {(close) =>
+            modes.map((value) => (
+              <Choice
+                key={value}
+                selected={ac.mode === value}
+                onClick={() => {
+                  onMode(value)
+                  close()
+                }}
+              >
+                {MODE_META[value].icon(18)} {MODE_META[value].label}
+              </Choice>
+            ))
+          }
+        </Dropdown>
+        <Dropdown
+          label={'Fan speed, ' + fan}
+          trigger={
+            <>
+              <FanIcon size={17} />
+              <span>{fan.length < 6 ? 'Fan ' + fan.toLowerCase() : fan}</span>
+            </>
+          }
+          align="center"
+        >
+          {(close) =>
+            fans.map((speed) => (
+              <Choice
+                key={speed}
+                selected={ac.fanSpeed === speed}
+                onClick={() => {
+                  onFan(speed)
+                  close()
+                }}
+              >
+                <FanIcon size={17} /> {FAN_LABELS[speed]}
+              </Choice>
+            ))
+          }
+        </Dropdown>
+        <TimerControls ac={ac} onQuickTimer={onQuickTimer} onCancelTimer={onCancelTimer} />
       </div>
-
-      <div className="fan-row">
-        <span className="fan-label">
-          <FanIcon size={13} /> Fan
-        </span>
-        <div className="chip-row">
-          {fans.map((speed) => (
-            <button
-              key={speed}
-              className={`chip${ac.fanSpeed === speed ? ' active' : ''}`}
-              onClick={() => onFan(speed)}
-            >
-              {FAN_LABELS[speed]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <TimerControls
-        ac={ac}
-        onQuickTimer={onQuickTimer}
-        onCancelTimer={onCancelTimer}
-        presetChips={
-          <>
-            <button
-              className={`chip${ac.power === 'sleep' ? ' active' : ''}`}
-              onClick={() => onPower(ac.power === 'sleep' ? 'on' : 'sleep')}
-              title="Quieter overnight operation"
-            >
-              <MoonIcon size={13} /> Sleep
-            </button>
-            <button
-              className={`chip${isAway ? ' active' : ''}`}
-              onClick={() => onPower(isAway ? 'on' : 'away')}
-              title="Energy-saving mode while you're out"
-            >
-              <AwayIcon size={13} /> Away
-            </button>
-          </>
-        }
-      />
     </section>
+  )
+}
+
+export function Presets({ ac, onPower }: { ac: AcState; onPower: (state: 'on' | 'away' | 'sleep') => void }) {
+  const away = ac.power === 'awayOn' || ac.power === 'awayOff'
+  const sleep = ac.power === 'sleep'
+  return (
+    <>
+      <Choice selected={sleep} onClick={() => onPower(sleep ? 'on' : 'sleep')}>
+        <MoonIcon size={17} /> Sleep
+      </Choice>
+      <Choice selected={away} onClick={() => onPower(away ? 'on' : 'away')}>
+        <AwayIcon size={17} /> Away
+      </Choice>
+    </>
   )
 }
 

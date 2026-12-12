@@ -26,6 +26,8 @@ const DAY = 24 * HOUR
 
 const RANGES: { label: string; ms: number | null }[] = [
   { label: '3h', ms: 3 * HOUR },
+  { label: '6h', ms: 6 * HOUR },
+  { label: '12h', ms: 12 * HOUR },
   { label: '24h', ms: DAY },
   { label: '7d', ms: 7 * DAY },
   { label: '30d', ms: 30 * DAY },
@@ -46,12 +48,17 @@ function refreshInterval(rangeMs: number | null) {
 }
 
 export function HistoryChart({ zones }: Props) {
-  const [range, setRange] = useState(RANGES[1])
+  const [range, setRange] = useState(RANGES.find((r) => r.ms === DAY)!)
   // End of the viewed window; null follows the present.
   const [end, setEnd] = useState<number | null>(null)
   const [data, setData] = useState<HistoryData | null>(null)
   const [loading, setLoading] = useState(false)
-  const [hidden, setHidden] = useState<Set<number>>(new Set())
+  const sensorZones = zones.filter((z) => z.hasSensor)
+  const [selection, setSelection] = useState<'All' | 'On now' | number[]>(() =>
+    sensorZones.some((z) => z.power !== 'off') ? 'On now' : 'All',
+  )
+  const [compare, setCompare] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [hover, setHover] = useState<number | null>(null) // bucket index
   const wrapRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(600)
@@ -77,13 +84,20 @@ export function HistoryChart({ zones }: Props) {
       // The previous chart stays up (dimmed) while a new window loads.
       if (initial) setLoading(true)
       fetch(`/api/history?${params}`, { signal: controller.signal })
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok) throw new Error('Could not load history')
+          return r.json()
+        })
         .then((d: HistoryData) => {
+          setFailed(false)
           setData(d)
           setLoading(false)
         })
         .catch((err) => {
-          if (err.name !== 'AbortError') setLoading(false)
+          if (err.name === 'AbortError') return
+          setLoading(false)
+          setFailed(true)
+          if (initial) setData(null)
         })
     }
     load(true)
@@ -94,17 +108,42 @@ export function HistoryChart({ zones }: Props) {
     }
   }, [range, end])
 
-  const sensorZones = zones.filter((z) => z.hasSensor)
-  const visibleZones = sensorZones.filter((z) => !hidden.has(z.id))
+  const visibleZones = sensorZones.filter((z) => {
+    if (selection === 'All') return true
+    if (selection === 'On now') return z.power !== 'off'
+    return selection.includes(z.id)
+  })
+
+  function selectRoom(id: number) {
+    if (!compare) {
+      setSelection([id])
+      return
+    }
+    const ids = visibleZones.map((z) => z.id)
+    setSelection(ids.includes(id) ? ids.filter((n) => n !== id) : [...ids, id])
+  }
+
+  // Long-range averages can hide short peaks. Use the bucket extrema for
+  // the room summary, even when the graph shows multiple average lines.
+  const stats = useMemo(() => {
+    const result = new Map<number, { low: number; high: number }>()
+    if (!data) return result
+    for (const [id, series] of Object.entries(data.zones)) {
+      const lows = series.lo.filter((v): v is number => v != null)
+      const highs = series.hi.filter((v): v is number => v != null)
+      if (lows.length && highs.length) {
+        result.set(Number(id), { low: Math.min(...lows), high: Math.max(...highs) })
+      }
+    }
+    return result
+  }, [data])
 
   const model = useMemo(() => {
     if (!data) return null
     const { from, to, step, t } = data
     const innerW = width - PAD.left - PAD.right
     const innerH = HEIGHT - PAD.top - PAD.bottom
-    const series = visibleZones
-      .filter((zone) => data.zones[zone.id])
-      .map((zone) => ({ zone, s: data.zones[zone.id] }))
+    const series = visibleZones.filter((zone) => data.zones[zone.id]).map((zone) => ({ zone, s: data.zones[zone.id] }))
     // A single zone also gets its min–max spread per bucket.
     const band = series.length === 1 && step > MINUTE
 
@@ -151,7 +190,10 @@ export function HistoryChart({ zones }: Props) {
             .map(
               (run) =>
                 run.map((i, k) => `${k ? 'L' : 'M'}${pt(i, s.hi[i])}`).join('') +
-                [...run].reverse().map((i) => `L${pt(i, s.lo[i])}`).join('') +
+                [...run]
+                  .reverse()
+                  .map((i) => `L${pt(i, s.lo[i])}`)
+                  .join('') +
                 'Z',
             )
             .join('')
@@ -168,9 +210,7 @@ export function HistoryChart({ zones }: Props) {
     // Spread end-of-line labels so they never overlap: sort by position, then
     // push each label down to keep a minimum gap, clamped to the plot area.
     const LABEL_GAP = 13
-    const labeled = lines
-      .filter((l) => l.lastY != null)
-      .sort((a, b) => (a.lastY as number) - (b.lastY as number))
+    const labeled = lines.filter((l) => l.lastY != null).sort((a, b) => (a.lastY as number) - (b.lastY as number))
     let prevLabelY = -Infinity
     for (const line of labeled) {
       line.labelY = Math.max(line.lastY as number, prevLabelY + LABEL_GAP)
@@ -209,6 +249,14 @@ export function HistoryChart({ zones }: Props) {
 
   if (sensorZones.length === 0) return null
 
+  let emptyMessage = 'No readings in this period.'
+  if (loading) emptyMessage = 'Loading history…'
+  else if (failed) emptyMessage = ''
+  else if (!visibleZones.length) {
+    emptyMessage =
+      selection === 'On now' ? 'No sensor zones are on. Select All to see every room.' : 'Choose rooms to compare.'
+  } else if (data?.earliest == null) emptyMessage = 'Collecting temperature history — check back in a few minutes.'
+
   const hoverIndex = hover != null && data && model && hover < data.t.length ? hover : null
 
   function onMove(clientX: number) {
@@ -231,194 +279,229 @@ export function HistoryChart({ zones }: Props) {
   const canGoBack = data?.earliest != null && windowStart != null && windowStart > data.earliest
 
   return (
-    <section className="history-card">
-      <div className="history-head">
-        {range.ms != null && windowStart != null ? (
-          <div className="history-nav">
-            <button className="nav-btn" aria-label="Earlier" disabled={!canGoBack} onClick={() => pan(-1)}>
-              <ChevronLeftIcon size={16} />
-            </button>
-            <span className="history-span">{spanLabel(windowStart, end, range.ms)}</span>
-            <button className="nav-btn" aria-label="Later" disabled={end == null} onClick={() => pan(1)}>
-              <ChevronRightIcon size={16} />
-            </button>
-            {end != null && (
-              <button className="history-now" onClick={() => setEnd(null)}>
-                Now
+    <>
+      <section className="history-card">
+        <h2>Temperature</h2>
+        <div className="history-head">
+          {range.ms != null && windowStart != null ? (
+            <div className="history-nav">
+              <button className="nav-btn" aria-label="Earlier" disabled={!canGoBack} onClick={() => pan(-1)}>
+                <ChevronLeftIcon size={16} />
               </button>
-            )}
-          </div>
-        ) : (
-          <div className="history-nav">
-            {data?.earliest != null && (
-              <span className="history-span">Since {formatDate(data.earliest, true)}</span>
-            )}
-          </div>
-        )}
-        <div className="chip-row" role="group" aria-label="Time range">
-          {RANGES.map((r) => (
-            <button
-              key={r.label}
-              className={`chip${range === r ? ' active' : ''}`}
-              onClick={() => selectRange(r)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div ref={wrapRef}>
-      {!model || !data ? (
-        <div className="history-empty">
-          {data && data.earliest != null
-            ? 'No readings in this period.'
-            : 'Collecting temperature history — check back in a few minutes.'}
-        </div>
-      ) : (
-        <div
-          className={`history-plot${loading ? ' loading' : ''}`}
-          onMouseMove={(e) => onMove(e.clientX)}
-          onMouseLeave={() => setHover(null)}
-          onTouchMove={(e) => onMove(e.touches[0].clientX)}
-          onTouchEnd={() => setHover(null)}
-        >
-          <svg width={width} height={HEIGHT} role="img" aria-label="Zone temperature history">
-            {model.gridY.map((g) => (
-              <g key={g.v}>
-                <line
-                  x1={PAD.left}
-                  x2={width - PAD.right}
-                  y1={g.y}
-                  y2={g.y}
-                  className="grid-line"
-                />
-                <text x={PAD.left - 6} y={g.y + 3.5} className="axis-label" textAnchor="end">
-                  {g.v}°
-                </text>
-              </g>
-            ))}
-            {model.ticksX.map((tick) => (
-              <text
-                key={tick.t}
-                x={tick.x}
-                y={HEIGHT - 6}
-                className="axis-label"
-                textAnchor="middle"
-              >
-                {tick.label}
-              </text>
-            ))}
-            {model.lines.map(({ zone, area }) =>
-              area ? (
-                <path key={`band-${zone.id}`} d={area} fill={seriesVar(zone.id)} className="series-band" />
-              ) : null,
-            )}
-            {model.lines.map(({ zone, d }) => (
-              <path
-                key={zone.id}
-                d={d}
-                fill="none"
-                stroke={seriesVar(zone.id)}
-                strokeWidth={2}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
-            {/* Direct labels at line ends when few series fit; the legend
-                carries identity on narrow screens */}
-            {visibleZones.length <= 4 &&
-              width > 520 &&
-              model.lines.map(({ zone, labelY }) =>
-                labelY != null ? (
-                  <text
-                    key={`label-${zone.id}`}
-                    x={width - PAD.right - 2}
-                    y={labelY}
-                    className="series-label"
-                    textAnchor="end"
-                  >
-                    {zone.name}
-                  </text>
-                ) : null,
+              <span className="history-span">{spanLabel(windowStart, end, range.ms)}</span>
+              <button className="nav-btn" aria-label="Later" disabled={end == null} onClick={() => pan(1)}>
+                <ChevronRightIcon size={16} />
+              </button>
+              {end != null && (
+                <button className="history-now" onClick={() => setEnd(null)}>
+                  Now
+                </button>
               )}
-            {hoverIndex != null && (
-              <g>
-                <line
-                  x1={model.x(model.mid(hoverIndex))}
-                  x2={model.x(model.mid(hoverIndex))}
-                  y1={PAD.top}
-                  y2={HEIGHT - PAD.bottom}
-                  className="crosshair"
-                />
-                {visibleZones.map((zone) => {
-                  const v = data.zones[zone.id]?.avg[hoverIndex]
-                  return v != null ? (
-                    <circle
-                      key={zone.id}
-                      cx={model.x(model.mid(hoverIndex))}
-                      cy={model.y(v)}
-                      r={4}
-                      fill={seriesVar(zone.id)}
-                      className="hover-dot"
-                    />
-                  ) : null
-                })}
-              </g>
-            )}
-          </svg>
+            </div>
+          ) : (
+            <div className="history-nav">
+              {data?.earliest != null && <span className="history-span">Since {formatDate(data.earliest, true)}</span>}
+            </div>
+          )}
+          <div className="chip-row" role="group" aria-label="Time range">
+            {RANGES.map((r) => (
+              <button
+                key={r.label}
+                aria-label={r.ms == null ? 'All time' : r.label}
+                aria-pressed={range === r}
+                className={`chip${range === r ? ' active' : ''}`}
+                onClick={() => selectRange(r)}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          {hoverIndex != null && (
+        {failed && <p role="alert">Couldn’t load temperature history. Try another range.</p>}
+        <div ref={wrapRef}>
+          {!model || !data ? (
+            <div className="history-empty">{emptyMessage}</div>
+          ) : (
             <div
-              className="chart-tooltip"
-              style={{
-                left: Math.min(Math.max(model.x(model.mid(hoverIndex)), 120), width - 120),
-              }}
+              className={`history-plot${loading ? ' loading' : ''}`}
+              onMouseMove={(e) => onMove(e.clientX)}
+              onMouseLeave={() => setHover(null)}
+              onTouchStart={(e) => onMove(e.touches[0].clientX)}
+              onTouchMove={(e) => onMove(e.touches[0].clientX)}
+              onTouchEnd={() => setHover(null)}
             >
-              <div className="tt-time">{bucketLabel(data.t[hoverIndex], data.step)}</div>
-              {visibleZones
-                .map((zone) => ({ zone, s: data.zones[zone.id] }))
-                .filter(({ s }) => s?.avg[hoverIndex] != null)
-                .sort((a, b) => (b.s.avg[hoverIndex] as number) - (a.s.avg[hoverIndex] as number))
-                .map(({ zone, s }) => (
-                  <div key={zone.id} className="tt-row">
-                    <i style={{ background: seriesVar(zone.id) }} />
-                    <span className="tt-name">{zone.name}</span>
-                    <span className="tt-val">{(s.avg[hoverIndex] as number).toFixed(1)}°</span>
-                    {data.step >= HOUR && (
-                      <span className="tt-range">
-                        {s.lo[hoverIndex]?.toFixed(1)}–{s.hi[hoverIndex]?.toFixed(1)}
-                      </span>
-                    )}
-                  </div>
+              <svg width={width} height={HEIGHT} role="img" aria-label="Zone temperature history">
+                {model.gridY.map((g) => (
+                  <g key={g.v}>
+                    <line x1={PAD.left} x2={width - PAD.right} y1={g.y} y2={g.y} className="grid-line" />
+                    <text x={PAD.left - 6} y={g.y + 3.5} className="axis-label" textAnchor="end">
+                      {g.v}°
+                    </text>
+                  </g>
                 ))}
+                {model.ticksX.map((tick) => (
+                  <text
+                    key={tick.t}
+                    x={Math.min(tick.x, width - 22)}
+                    y={HEIGHT - 6}
+                    className="axis-label"
+                    textAnchor="middle"
+                  >
+                    {tick.label}
+                  </text>
+                ))}
+                {model.lines.map(({ zone, area }) =>
+                  area ? (
+                    <path key={`band-${zone.id}`} d={area} fill={seriesVar(zone.id)} className="series-band" />
+                  ) : null,
+                )}
+                {model.lines.map(({ zone, d }) => (
+                  <path
+                    key={zone.id}
+                    d={d}
+                    fill="none"
+                    stroke={seriesVar(zone.id)}
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                ))}
+                {/* Direct labels at line ends when few series fit; the legend
+                carries identity on narrow screens */}
+                {visibleZones.length <= 4 &&
+                  width > 520 &&
+                  model.lines.map(({ zone, labelY }) =>
+                    labelY != null ? (
+                      <text
+                        key={`label-${zone.id}`}
+                        x={width - PAD.right - 2}
+                        y={labelY}
+                        className="series-label"
+                        textAnchor="end"
+                      >
+                        {zone.name}
+                      </text>
+                    ) : null,
+                  )}
+                {hoverIndex != null && (
+                  <g>
+                    <line
+                      x1={model.x(model.mid(hoverIndex))}
+                      x2={model.x(model.mid(hoverIndex))}
+                      y1={PAD.top}
+                      y2={HEIGHT - PAD.bottom}
+                      className="crosshair"
+                    />
+                    {visibleZones.map((zone) => {
+                      const v = data.zones[zone.id]?.avg[hoverIndex]
+                      return v != null ? (
+                        <circle
+                          key={zone.id}
+                          cx={model.x(model.mid(hoverIndex))}
+                          cy={model.y(v)}
+                          r={4}
+                          fill={seriesVar(zone.id)}
+                          className="hover-dot"
+                        />
+                      ) : null
+                    })}
+                  </g>
+                )}
+              </svg>
+
+              {hoverIndex != null && (
+                <div
+                  className="chart-tooltip"
+                  style={{
+                    left: Math.min(Math.max(model.x(model.mid(hoverIndex)), 120), width - 120),
+                  }}
+                >
+                  <div className="tt-time">{bucketLabel(data.t[hoverIndex], data.step)}</div>
+                  {visibleZones
+                    .map((zone) => ({ zone, s: data.zones[zone.id] }))
+                    .filter(({ s }) => s?.avg[hoverIndex] != null)
+                    .sort((a, b) => (b.s.avg[hoverIndex] as number) - (a.s.avg[hoverIndex] as number))
+                    .map(({ zone, s }) => (
+                      <div key={zone.id} className="tt-row">
+                        <i style={{ background: seriesVar(zone.id) }} />
+                        <span className="tt-name">{zone.name}</span>
+                        <span className="tt-val">{(s.avg[hoverIndex] as number).toFixed(1)}°</span>
+                        {data.step >= HOUR && (
+                          <span className="tt-range">
+                            {s.lo[hoverIndex]?.toFixed(1)}–{s.hi[hoverIndex]?.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
-      </div>
 
-      <div className="legend-row">
-        {sensorZones.map((zone) => (
+        {visibleZones.length > 0 && visibleZones.length <= 3 && (
+          <div className="legend-row">
+            {visibleZones.map((zone) => (
+              <span key={zone.id}>
+                <i style={{ background: seriesVar(zone.id) }} />
+                {zone.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="rooms-head">
+        <h2>Rooms</h2>
+        {(['All', 'On now'] as const).map((filter) => (
           <button
-            key={zone.id}
-            className={`legend-chip${hidden.has(zone.id) ? ' off' : ''}`}
-            onClick={() =>
-              setHidden((prev) => {
-                const next = new Set(prev)
-                if (next.has(zone.id)) next.delete(zone.id)
-                else next.add(zone.id)
-                return next
-              })
-            }
-            aria-pressed={!hidden.has(zone.id)}
+            key={filter}
+            aria-label={filter === 'All' ? 'All rooms' : filter}
+            aria-pressed={!compare && selection === filter}
+            onClick={() => {
+              setSelection(filter)
+              setCompare(false)
+            }}
           >
-            <i style={{ background: seriesVar(zone.id) }} />
-            {zone.name}
+            {filter}
           </button>
         ))}
+        <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
+          Compare
+        </button>
       </div>
-    </section>
+      <div className="room-stats">
+        <div className="stats-row">
+          <span>{range.ms == null ? 'All time' : range.label + ' window'}</span>
+          <span>Low</span>
+          <span>High</span>
+          <span>Now</span>
+        </div>
+        {sensorZones.map((zone) => {
+          const summary = stats.get(zone.id)
+          return (
+            <button
+              className="stats-row"
+              key={zone.id}
+              onClick={() => selectRoom(zone.id)}
+              aria-pressed={visibleZones.includes(zone)}
+            >
+              <span>
+                <i style={{ color: seriesVar(zone.id) }} />
+                {zone.name}
+              </span>
+              <span>{summary ? summary.low.toFixed(1) + '°' : '–'}</span>
+              <span>{summary ? summary.high.toFixed(1) + '°' : '–'}</span>
+              <span>{zone.currentTemp != null ? zone.currentTemp.toFixed(1) + '°' : '–'}</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="history-hint">
+        {compare ? 'Tap rooms to add or remove them from the graph.' : 'Tap a room to see its temperature alone.'}
+      </p>
+    </>
   )
 }
 
@@ -428,7 +511,8 @@ export function HistoryChart({ zones }: Props) {
 
 const fmt = (t: number, opts: Intl.DateTimeFormatOptions) => new Date(t).toLocaleString([], opts)
 const formatTime = (t: number) => fmt(t, { hour: 'numeric', minute: '2-digit' })
-const withYear = (t: number) => (new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {})
+const withYear = (t: number) =>
+  new Date(t).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}
 const formatDay = (t: number) => fmt(t, { weekday: 'short', day: 'numeric', month: 'short', ...withYear(t) })
 const formatDate = (t: number, forceYear = false) =>
   fmt(t, { day: 'numeric', month: 'short', ...(forceYear ? { year: 'numeric' } : withYear(t)) })
