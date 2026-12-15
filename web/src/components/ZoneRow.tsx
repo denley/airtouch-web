@@ -35,32 +35,34 @@ export function ZoneRow({ zone, showDampers, setpointRange, onPower, onPercent, 
         <span className="zr-power">
           <PowerIcon size={16} />
         </span>
-        <span className="zr-name">{name}</span>
-      </button>
-      {(zone.power === 'turbo' || zone.spill || zone.lowBattery || zone.tempStale) && (
-        <span className="zone-alerts">
-          {zone.power === 'turbo' && (
-            <span title="Turbo" aria-label="Turbo">
-              <BoltIcon size={12} />
-            </span>
-          )}
-          {zone.spill && (
-            <span title="Spill" aria-label="Spill">
-              <WindIcon size={13} />
-            </span>
-          )}
-          {zone.lowBattery && (
-            <span className="low" title="Low sensor battery" aria-label="Low sensor battery">
-              <BatteryLowIcon size={14} />
-            </span>
-          )}
-          {zone.tempStale && (
-            <span title="Reading unchanged for over 3 hours" aria-label="Possibly stale temperature">
-              <ClockIcon size={12} />
+        <span className="zr-label">
+          <span className="zr-name">{name}</span>
+          {(zone.power === 'turbo' || zone.spill || zone.lowBattery || zone.tempStale) && (
+            <span className="zone-alerts">
+              {zone.power === 'turbo' && (
+                <span title="Turbo" aria-label="Turbo">
+                  <BoltIcon size={12} />
+                </span>
+              )}
+              {zone.spill && (
+                <span title="Spill" aria-label="Spill">
+                  <WindIcon size={13} />
+                </span>
+              )}
+              {zone.lowBattery && (
+                <span className="low" title="Low sensor battery" aria-label="Low sensor battery">
+                  <BatteryLowIcon size={14} />
+                </span>
+              )}
+              {zone.tempStale && (
+                <span title="Reading unchanged for over 3 hours" aria-label="Possibly stale temperature">
+                  <ClockIcon size={12} />
+                </span>
+              )}
             </span>
           )}
         </span>
-      )}
+      </button>
       {showDampers && <span className="zr-open">{on ? zone.openPercent + '%' : '–'}</span>}
       <span className="zr-now" title={zone.hasSensor ? undefined : 'No sensor'}>
         {zone.currentTemp != null ? zone.currentTemp.toFixed(1) + '°' : '–'}

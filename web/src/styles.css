@@ -823,14 +823,13 @@ button svg { flex-shrink: 0; }
   overflow-wrap: anywhere;
   line-height: 1.1;
 }
+.zr-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .zone-alerts {
   display: flex;
-  gap: 5px;
-  position: absolute;
-  left: 46px;
-  bottom: 1px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
   color: var(--warn);
-  pointer-events: none;
 }
 .zone-alerts span { display: flex; }
 .zone-alerts .low { color: var(--danger); }
@@ -860,7 +859,6 @@ button svg { flex-shrink: 0; }
   .zr-power { width: 29px; height: 29px; }
   .zr-name { font-size: 13px; }
   .zone-labels span:first-child { padding-left: 38px; }
-  .zone-alerts { left: 38px; }
   .zone-row { --target: 112px; --now: 44px; }
   .with-dampers .zone-row { --damper: 38px; }
   .zone-labels { font-size: 11px; }
