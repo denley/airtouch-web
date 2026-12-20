@@ -87,6 +87,10 @@ over TCP, including reconnect behaviour.
 
 ## Notes
 
+- Some AirTouch 5 consoles ignore changes between 22° and 22.5° (and similar pairs).
+  If a fresh reading confirms the zone target stayed unchanged, the bridge briefly sets
+  the next whole degree (23° in this example), then retries the requested target once.
+  You may see that intermediate value on the wall panel or in other connected apps.
 - Ports used by the console: UDP `49005` (discovery), TCP `9005` (control protocol).
 - The bridge keeps a single TCP connection to the console and fans state out to any number of
   browser tabs.

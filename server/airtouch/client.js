@@ -35,6 +35,7 @@ import {
 
 const TCP_PORT = 9005
 const RECONNECT_DELAY = 5000
+const SETPOINT_DELAY = 750 // wait for a normal status push or repeated taps
 const KEEPALIVE_INTERVAL = 300_000 // probe after 5 min of silence
 const KEEPALIVE_TIMEOUT = 330_000 // reconnect if nothing heard for 5.5 min
 
@@ -58,6 +59,7 @@ export class AirTouchClient extends EventEmitter {
     this.acs = new Map() // id -> status fields
     this.zones = new Map() // id -> status fields
     this.zoneNames = new Map()
+    this.pendingSetpoints = new Map()
     this.abilities = new Map() // ac id -> ability
     this.acErrors = new Map() // ac id -> error text
     this.acTimers = new Map() // ac id -> { on, off } timer states
@@ -140,6 +142,16 @@ export class AirTouchClient extends EventEmitter {
       clearInterval(t)
     }
     this.timers = []
+    for (const [id, pending] of this.pendingSetpoints) {
+      clearTimeout(pending.timer)
+      // If disconnected mid-step, check the fresh startup snapshot before
+      // doing anything. Never start a new detour after reconnecting.
+      if (!this.destroyed && ['step', 'retry', 'reconnect'].includes(pending.phase)) {
+        pending.phase = 'reconnect'
+      } else {
+        this.pendingSetpoints.delete(id)
+      }
+    }
   }
 
   // --- outgoing ---
@@ -150,7 +162,9 @@ export class AirTouchClient extends EventEmitter {
   }
 
   sendControl(data) {
-    this.send(encodeFrame(MSG_CONTROL_STATUS, this.nextId(), data))
+    const id = this.nextId()
+    this.send(encodeFrame(MSG_CONTROL_STATUS, id, data))
+    return id
   }
 
   sendExtended(data) {
@@ -172,6 +186,7 @@ export class AirTouchClient extends EventEmitter {
       if (parsed.subType === SUB_ZONE_STATUS) {
         for (const zone of parseZoneStatus(parsed.entries)) {
           this.zones.set(zone.id, zone)
+          this.checkZoneSetpoint(zone, frame.msgId)
         }
         this.emitState()
       } else if (parsed.subType === SUB_AC_STATUS) {
@@ -310,19 +325,112 @@ export class AirTouchClient extends EventEmitter {
   }
 
   setZonePower(zone, state) {
+    this.finishSetpoint(zone)
     const power = state === 'turbo' ? 'turbo' : state === 'on' ? 'on' : 'off'
     this.sendControl(zoneControlMessage([zoneControlEntry(zone, { power })]))
   }
 
   setZonePercent(zone, value) {
+    this.finishSetpoint(zone)
     this.sendControl(zoneControlMessage([zoneControlEntry(zone, { setting: 'percent', value })]))
   }
 
-  setZoneSetpoint(zone, value) {
-    this.sendControl(
-      zoneControlMessage([zoneControlEntry(zone, { setting: 'setpoint', value: clampSetpoint(value) })]),
-    )
+  setZoneSetpoint(id, value) {
+    // A second tap can arrive before the first one's status push.
+    const previous = this.pendingSetpoints.get(id)?.target
+    this.cancelSetpoint(id)
+    const target = clampSetpoint(value)
+    this.writeZoneSetpoint(id, target)
+
+    const zone = this.zones.get(id)
+    if (this.status !== 'connected' || !isTemperatureZone(zone) || !Number.isInteger(target * 2)) return
+
+    // Some AirTouch 5 consoles ignore 22 <-> 22.5 but accept either via 23.
+    // Only try this if the other half-step is actually confirmed by a poll.
+    const whole = Math.floor(target)
+    const original = target === whole ? whole + 0.5 : whole
+    const pending = { original, target, via: whole + 1 }
+    this.pendingSetpoints.set(id, pending)
+    const sameDegree = original === zone.setpoint || original === previous
+    this.watchSetpoint(id, pending, sameDegree ? 'direct' : 'sent')
   }
+
+  inSetpointRange(id, pending) {
+    const ability = [...this.abilities.values()].find(
+      (a) => id >= a.startZone && id < a.startZone + a.zoneCount,
+    )
+    if (!ability) return false
+    const mode = this.acs.get(ability.id)?.mode
+    if (!mode) return false
+    const min = mode === 'heat' ? ability.minHeat : ability.minCool
+    const max = mode === 'heat' ? ability.maxHeat : ability.maxCool
+    return Math.min(pending.original, pending.target) >= min && pending.via <= max
+  }
+
+  writeZoneSetpoint(id, value) {
+    this.sendControl(zoneControlMessage([zoneControlEntry(id, { setting: 'setpoint', value })]))
+  }
+
+  finishSetpoint(id) {
+    // A power or damper command mustn't leave the temporary target saved.
+    const pending = this.pendingSetpoints.get(id)
+    if (pending?.phase === 'step') this.writeZoneSetpoint(id, pending.target)
+    this.cancelSetpoint(id)
+  }
+
+  cancelSetpoint(id) {
+    clearTimeout(this.pendingSetpoints.get(id)?.timer)
+    this.pendingSetpoints.delete(id)
+  }
+
+  watchSetpoint(id, pending, phase) {
+    clearTimeout(pending.timer)
+    pending.phase = phase
+    pending.poll = null
+    pending.timer = setTimeout(() => {
+      if (phase === 'sent') return this.cancelSetpoint(id)
+      pending.poll = this.sendControl(zoneStatusRequest())
+      pending.timer = setTimeout(() => {
+        // No reply. Don't initiate a detour on stale data. If we already
+        // sent the temporary value, make sure the target follows it.
+        this.finishSetpoint(id)
+      }, 1500)
+    }, SETPOINT_DELAY)
+  }
+
+  checkZoneSetpoint(zone, msgId) {
+    const { id, setpoint } = zone
+    const pending = this.pendingSetpoints.get(id)
+    if (!pending) return
+    const { original, target, via, phase, poll } = pending
+    if (!isTemperatureZone(zone) || setpoint === target) return this.cancelSetpoint(id)
+    if (phase === 'sent') return
+    if (setpoint !== original && setpoint !== via) return this.cancelSetpoint(id)
+
+    if (phase === 'direct') {
+      // An unsolicited change to the next degree belongs to someone else.
+      if (setpoint !== original) return this.cancelSetpoint(id)
+      if (msgId !== poll) return
+      if (!this.inSetpointRange(id, pending)) return this.cancelSetpoint(id)
+      this.writeZoneSetpoint(id, via)
+      this.watchSetpoint(id, pending, 'step')
+    } else if (phase === 'step' || phase === 'reconnect') {
+      if (setpoint !== via) {
+        if (phase === 'reconnect' || msgId === poll) this.cancelSetpoint(id)
+        return
+      }
+      this.writeZoneSetpoint(id, target)
+      this.watchSetpoint(id, pending, 'retry')
+    } else if (msgId === poll) {
+      // One attempt only. If the console kept the temporary value, undo it.
+      if (setpoint === via) this.writeZoneSetpoint(id, original)
+      this.cancelSetpoint(id)
+    }
+  }
+}
+
+function isTemperatureZone(zone) {
+  return zone?.controlMethod === 'temp' && zone.power !== 'off' && zone.hasSensor && zone.setpoint != null
 }
 
 // The 1-byte wire encoding covers 10.0-35.5 C; keep requests inside it.

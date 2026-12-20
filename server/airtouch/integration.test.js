@@ -112,3 +112,62 @@ test('client reconnects after the console drops the connection', async () => {
     sim.stop()
   }
 })
+
+test('zone half-degree fallback checks the console and respects newer commands', async () => {
+  const sim = new AirTouchSimulator({ tcpPort: PORT + 2, discovery: false })
+  const writes = []
+  let rejectAllHalves = false
+  const apply = sim.applyZoneControl.bind(sim)
+  sim.applyZoneControl = (entry) => {
+    const id = entry[0]
+    const value = (entry[2] + 100) / 10
+    writes.push([id, value])
+    // Emulate a console which compares whole degrees before applying changes.
+    if (Math.floor(sim.zones[id].setpoint) === Math.floor(value)) return
+    if (rejectAllHalves && !Number.isInteger(value)) return
+    apply(entry)
+  }
+  sim.start()
+  const client = new AirTouchClient(`127.0.0.1:${PORT + 2}`)
+  client.connect()
+  try {
+    await waitFor(client, (s) => s.acs[0]?.timers != null, 'startup')
+    client.setZoneSetpoint(0, 23.5)
+    client.setZoneSetpoint(1, 22)
+    client.setZoneSetpoint(3, 22.5)
+    client.setZoneSetpoint(3, 24)
+    await waitFor(client, (s) => s.zones[0].setpoint === 23.5 && s.zones[1].setpoint === 22, 'both retries')
+    const values = (id) => writes.filter(([zone]) => zone === id).map(([, value]) => value)
+    assert.deepEqual(values(0), [23.5, 24, 23.5])
+    assert.deepEqual(values(1), [22, 23, 22])
+    assert.deepEqual(values(3), [22.5, 24])
+
+    // A wall panel changes the target before the bridge polls. Even if it
+    // chose the exact value we'd use as a temporary step, leave it alone.
+    client.setZoneSetpoint(0, 23)
+    await waitFor(client, () => values(0).length === 4, 'direct write')
+    sim.zones[0].setpoint = 24
+    sim.broadcast(sim.zoneStatusFrame(1))
+    await waitFor(client, (s) => s.zones[0].setpoint === 24, 'wall panel change')
+
+    // The console hasn't yet reported 25 when the held button reaches 25.5.
+    client.setZoneSetpoint(3, 25)
+    client.setZoneSetpoint(3, 25.5)
+    await waitFor(client, (s) => s.zones[3].setpoint === 25.5, 'rapid half-step')
+    assert.deepEqual(values(3).slice(-4), [25, 25.5, 26, 25.5])
+    client.setZoneSetpoint(3, 24)
+    await waitFor(client, (s) => s.zones[3].setpoint === 24, 'back to 24')
+
+    // If even the second attempt fails, don't leave the temporary target set.
+    rejectAllHalves = true
+    client.setZoneSetpoint(3, 24.5)
+    await waitFor(client, (s) => s.zones[3].setpoint === 25, 'temporary target')
+    await waitFor(client, (s) => s.zones[3].setpoint === 24, 'original target restored')
+    assert.deepEqual(values(3).slice(-4), [24.5, 25, 24.5, 24])
+    assert.deepEqual(values(0), [23.5, 24, 23.5, 23])
+    assert.equal(sim.zones[0].setpoint, 24)
+  } finally {
+    client.destroy()
+    sim.stop()
+  }
+})
