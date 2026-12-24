@@ -54,7 +54,7 @@ export function ConnectScreen({ connection, discovered, discovering, onDiscover,
 
       {discovered && discovered.length === 0 && (
         <p className="hint" style={{ marginTop: 16 }}>
-          No consoles found. Make sure the console is on the same network, then try again — or enter its IP below.
+          No consoles found. Check that both devices are on the same network, or enter the console’s IP address below.
         </p>
       )}
 
@@ -80,7 +80,7 @@ export function ConnectScreen({ connection, discovered, discovering, onDiscover,
       </form>
 
       <p className="hint">
-        You can find the console's IP in the AirTouch console under Settings → Network, or in your router's device list.
+        Look under Settings → Network on the console, or check your router’s device list.
       </p>
     </div>
   )

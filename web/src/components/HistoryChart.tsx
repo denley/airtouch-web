@@ -255,7 +255,7 @@ export function HistoryChart({ zones }: Props) {
   else if (!visibleZones.length) {
     emptyMessage =
       selection === 'On now' ? 'No sensor zones are on. Select All to see every room.' : 'Choose rooms to compare.'
-  } else if (data?.earliest == null) emptyMessage = 'Collecting temperature history — check back in a few minutes.'
+  } else if (data?.earliest == null) emptyMessage = 'Collecting readings. Check again in a few minutes.'
 
   const hoverIndex = hover != null && data && model && hover < data.t.length ? hover : null
 

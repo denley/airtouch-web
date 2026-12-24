@@ -1,6 +1,6 @@
 # AirTouch Web
 
-A polished web app for controlling a Polyaire **AirTouch 5** console on your local network.
+Control a Polyaire **AirTouch 5** console from a browser on your local network.
 
 The AirTouch 5 speaks a binary TCP protocol that browsers can't talk to directly, so this app has
 two parts:
