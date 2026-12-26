@@ -40,23 +40,25 @@ two parts:
 
 ## Getting started
 
+Use Node 22 or 24 with Corepack. The project pins pnpm in `package.json`.
+
 ```
-npm install
-npm run build
-npm start
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
+corepack pnpm start
 ```
 
 Then open <http://localhost:3000> (or `http://<this-machine>:3000` from your phone), hit
 **Search for consoles**, and pick your console. The chosen console IP is remembered in
 `data/config.json`.
 
-You can also set the console IP up front: `AIRTOUCH_IP=192.168.1.50 npm start`, and `PORT` to change
+You can also set the console IP up front: `AIRTOUCH_IP=192.168.1.50 corepack pnpm start`, and `PORT` to change
 the web port.
 
 ## Development
 
 ```
-npm run dev
+corepack pnpm run dev
 ```
 
 Runs the bridge server (port 3000) and the Vite dev server (port 5173, proxying to the bridge) with
@@ -68,17 +70,17 @@ No console handy? Run with a simulated AirTouch 5 (real protocol, fake hardware)
 automatically:
 
 ```
-npm run start:sim
+corepack pnpm run start:sim
 ```
 
-(or `npm run dev:sim` for the hot-reload version). The simulator has one AC and five zones, responds
+(or `corepack pnpm run dev:sim` for the hot-reload version). The simulator has one AC and five zones, responds
 to all controls, answers discovery, and drifts its temperatures toward setpoints over time. Nothing
 is saved to `data/config.json` in sim mode, so your real console setup is untouched.
 
 ### Tests
 
 ```
-npm test
+corepack pnpm test
 ```
 
 Runs the protocol codec tests (verified byte-for-byte against the official protocol document's

@@ -102,7 +102,7 @@ function serveStatic(req, res) {
       res.end(fs.readFileSync(index))
     } else {
       res.writeHead(404)
-      res.end('Not found. Run `npm run build` first, or use `npm run dev`.')
+      res.end('Not found. Run `corepack pnpm run build` first, or use `corepack pnpm run dev`.')
     }
     return
   }

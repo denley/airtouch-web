@@ -1,6 +1,6 @@
 // Verifies the codec against packet captures from the official AirTouch 5
 // protocol document (as reproduced in the airtouch5py test suite).
-// Run with: npm test
+// Run with: corepack pnpm test
 
 import test from 'node:test'
 import assert from 'node:assert/strict'

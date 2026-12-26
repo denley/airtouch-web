@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "dev-sim",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:sim"],
+      "runtimeExecutable": "corepack",
+      "runtimeArgs": ["pnpm", "run", "dev:sim"],
       "port": 3000
     }
   ]
